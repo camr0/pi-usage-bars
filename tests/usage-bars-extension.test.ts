@@ -83,6 +83,8 @@ function createContext(
 ) {
   const statuses: Array<string | undefined> = [];
   const statusKeys: string[] = [];
+  const widgets: Array<string[] | undefined> = [];
+  const widgetPlacements: Array<string | undefined> = [];
   const notifications: string[] = [];
   let authCalls = 0;
   let modelAuthCalls = 0;
@@ -101,6 +103,11 @@ function createContext(
       setStatus: (key: string, value: string | undefined) => {
         statusKeys.push(key);
         statuses.push(value);
+      },
+      setWidget: (key: string, lines: string[] | undefined, options?: { placement?: string }) => {
+        statusKeys.push(key);
+        widgets.push(lines);
+        widgetPlacements.push(options?.placement);
       },
       notify: (message: string) => notifications.push(message),
       custom: async () => { customCalls += 1; },
@@ -129,6 +136,8 @@ function createContext(
     context,
     statuses,
     statusKeys,
+    widgets,
+    widgetPlacements,
     notifications,
     authCalls: () => authCalls,
     modelAuthCalls: () => modelAuthCalls,
@@ -214,6 +223,7 @@ describe("usage-bars extension lifecycle", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(mock.authCalls()).toBe(0);
     expect(mock.statuses).toHaveLength(0);
+    expect(mock.widgets).toHaveLength(0);
   });
 
   it("uses Pi provider auth and emits usage updates in TUI mode", async () => {
@@ -238,8 +248,10 @@ describe("usage-bars extension lifecycle", () => {
       name: "@hk_net/pi-usage-bars:update",
       data: expect.objectContaining({ provider: "codex", session: 12, weekly: 34 }),
     });
-    expect(mock.statuses.at(-1)).toContain("Codex");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Codex");
+    expect(mock.widgetPlacements.at(-1)).toBe("belowEditor");
     expect(mock.statusKeys.at(-1)).toBe("@hk_net/pi-usage-bars");
+    expect(mock.statuses).toHaveLength(0);
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -310,9 +322,9 @@ describe("usage-bars extension lifecycle", () => {
       name: "@hk_net/pi-usage-bars:update",
       data: expect.objectContaining({ provider: "kimi", session: 25, weekly: 25 }),
     });
-    expect(mock.statuses.at(-1)).toContain("Kimi");
-    expect(mock.statuses.at(-1)).toContain("25% 50/200");
-    expect(mock.statuses.at(-1)).toContain("25% 512/2,048");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Kimi");
+    expect(mock.widgets.at(-1)?.[0]).toContain("25% 50/200");
+    expect(mock.widgets.at(-1)?.[0]).toContain("25% 512/2,048");
     expect(requestHeaders).toMatchObject({ Authorization: "Bearer kimi-token-from-header" });
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
@@ -344,9 +356,9 @@ describe("usage-bars extension lifecycle", () => {
       name: "@hk_net/pi-usage-bars:update",
       data: expect.objectContaining({ provider: "codex", weekly: 72, sessionHidden: true }),
     });
-    expect(mock.statuses.at(-1)).toContain("Codex W ");
-    expect(mock.statuses.at(-1)).toContain("72%");
-    expect(mock.statuses.at(-1)).not.toContain(" S ");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Codex W ");
+    expect(mock.widgets.at(-1)?.[0]).toContain("72%");
+    expect(mock.widgets.at(-1)?.[0]).not.toContain(" S ");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -378,8 +390,8 @@ describe("usage-bars extension lifecycle", () => {
         accountSpend: expect.objectContaining({ monthly: 3 }),
       }),
     });
-    expect(mock.statuses.at(-1)).toContain("OpenRouter");
-    expect(mock.statuses.at(-1)).toContain("$20.00");
+    expect(mock.widgets.at(-1)?.[0]).toContain("OpenRouter");
+    expect(mock.widgets.at(-1)?.[0]).toContain("$20.00");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -498,7 +510,7 @@ describe("usage-bars extension lifecycle", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(requestAborted).toBeTrue();
-    expect(mock.statuses.at(-1)).toBeUndefined();
+    expect(mock.widgets.at(-1)).toBeUndefined();
   });
 
   it("replaces an active poll cleanly when a session runtime starts again", async () => {
@@ -695,8 +707,8 @@ describe("usage-bars extension lifecycle", () => {
         accountUsage: { amount: 5, unit: "credits", label: "Credits used this month" },
       }),
     });
-    expect(mock.statuses.at(-1)).toContain("Baseten");
-    expect(mock.statuses.at(-1)).toContain("Credits used this month");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Baseten");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Credits used this month");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -730,8 +742,8 @@ describe("usage-bars extension lifecycle", () => {
         accountSpend: { unit: "USD", lifetime: 6.25 },
       }),
     });
-    expect(mock.statuses.at(-1)).toContain("Vercel AI Gateway");
-    expect(mock.statuses.at(-1)).toContain("$18.75");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Vercel AI Gateway");
+    expect(mock.widgets.at(-1)?.[0]).toContain("$18.75");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -772,8 +784,8 @@ describe("usage-bars extension lifecycle", () => {
         accountSpend: { unit: "USD", monthly: 4.5 },
       }),
     });
-    expect(mock.statuses.at(-1)).toContain("Fireworks");
-    expect(mock.statuses.at(-1)).toContain("Month · $4.50");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Fireworks");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Month · $4.50");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -822,9 +834,9 @@ describe("usage-bars extension lifecycle", () => {
         accountSpend: { unit: "USD", monthly: 0.32 },
       }),
     });
-    expect(mock.statuses.at(-1)).toContain("xAI");
-    expect(mock.statuses.at(-1)).toContain("Prepaid balance · $14.57");
-    expect(mock.statuses.at(-1)).toContain("Month · $0.32");
+    expect(mock.widgets.at(-1)?.[0]).toContain("xAI");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Prepaid balance · $14.57");
+    expect(mock.widgets.at(-1)?.[0]).toContain("Month · $0.32");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
