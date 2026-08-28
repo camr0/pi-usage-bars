@@ -531,7 +531,7 @@ export default function (pi: ExtensionAPI): void {
     if (!ctx || ctx.mode !== "tui") return;
     const provider = state.activeProvider;
     if (!provider || state.available[provider] === false) {
-      ctx.ui.setStatus(STATUS_KEY, undefined);
+      ctx.ui.setWidget(STATUS_KEY, undefined);
       return;
     }
 
@@ -539,11 +539,13 @@ export default function (pi: ExtensionAPI): void {
     const theme = ctx.ui.theme;
     const label = PROVIDER_LABELS[provider];
     if (!data) {
-      ctx.ui.setStatus(STATUS_KEY, theme.fg("dim", `${label} usage: loading…`));
+      ctx.ui.setWidget(STATUS_KEY, [theme.fg("dim", `${label} usage: loading…`)], { placement: "belowEditor" });
       return;
     }
     if (data.error) {
-      ctx.ui.setStatus(STATUS_KEY, theme.fg("warning", `${label} usage unavailable (${data.error})`));
+      ctx.ui.setWidget(STATUS_KEY, [theme.fg("warning", `${label} usage unavailable (${data.error})`)], {
+        placement: "belowEditor",
+      });
       return;
     }
     if (data.quotaHidden) {
@@ -555,9 +557,10 @@ export default function (pi: ExtensionAPI): void {
           : `Month · ${formatFinancialAmount(data.accountSpend.monthly, data.accountSpend.unit)}`,
       ].filter((value): value is string => Boolean(value));
       const summary = financial.length > 0 ? financial.join(" · ") : data.notice;
-      ctx.ui.setStatus(
+      ctx.ui.setWidget(
         STATUS_KEY,
-        summary ? theme.fg("dim", `${label} `) + theme.fg("muted", summary) : undefined,
+        summary ? [theme.fg("dim", `${label} `) + theme.fg("muted", summary)] : undefined,
+        { placement: "belowEditor" },
       );
       return;
     }
@@ -593,7 +596,7 @@ export default function (pi: ExtensionAPI): void {
         : theme.fg("muted", ` · Month ${formatFinancialAmount(data.accountSpend.monthly, data.accountSpend.unit)}`)) +
       (data.stale ? theme.fg("warning", " stale") : "") +
       (data.warning && !data.stale ? theme.fg("warning", " ⚠") : "");
-    ctx.ui.setStatus(STATUS_KEY, status);
+    ctx.ui.setWidget(STATUS_KEY, [status], { placement: "belowEditor" });
   }
 
   function updateProviderFrom(model: ExtensionContext["model"]): boolean {
@@ -782,7 +785,7 @@ export default function (pi: ExtensionAPI): void {
     pollQueued = false;
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = undefined;
-    if (ctx.mode === "tui") ctx.ui.setStatus(STATUS_KEY, undefined);
+    if (ctx.mode === "tui") ctx.ui.setWidget(STATUS_KEY, undefined);
     currentContext = undefined;
   });
 
