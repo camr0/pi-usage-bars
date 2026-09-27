@@ -17,7 +17,8 @@ export type ProviderKey =
   | "baseten"
   | "vercel"
   | "fireworks"
-  | "xai";
+  | "xai"
+  | "opencode-go";
 export type PiProviderId =
   | "openai-codex"
   | "anthropic"
@@ -33,7 +34,8 @@ export type PiProviderId =
   | "baseten"
   | "vercel-ai-gateway"
   | "fireworks"
-  | "pi-usage-bars-xai-management";
+  | "pi-usage-bars-xai-management"
+  | "opencode-go";
 
 export interface AccountBalance {
   amount: number;
@@ -95,6 +97,7 @@ export interface UsageEndpoints {
   fireworksApi: string;
   fireworksAccountId?: string;
   xaiManagementApi: string;
+  opencodeGoUsage: string;
 }
 
 export interface HeadersLike {
@@ -199,6 +202,7 @@ export const DEFAULT_BASETEN_USAGE_ENDPOINT = "https://api.baseten.co/v1/billing
 export const DEFAULT_VERCEL_CREDITS_ENDPOINT = "https://ai-gateway.vercel.sh/v1/credits";
 export const DEFAULT_FIREWORKS_API_ENDPOINT = "https://api.fireworks.ai/v1";
 export const DEFAULT_XAI_MANAGEMENT_API_ENDPOINT = "https://management-api.x.ai";
+export const DEFAULT_OPENCODE_GO_USAGE_ENDPOINT = "https://opencode.ai/zen/go/v1/usage";
 export const XAI_MANAGEMENT_PROVIDER_ID = "pi-usage-bars-xai-management";
 
 export function resolveUsageEndpoints(env: NodeJS.ProcessEnv = process.env): UsageEndpoints {
@@ -225,6 +229,7 @@ export function resolveUsageEndpoints(env: NodeJS.ProcessEnv = process.env): Usa
     fireworksApi: configured(env.PI_FIREWORKS_API_ENDPOINT, DEFAULT_FIREWORKS_API_ENDPOINT),
     fireworksAccountId: env.PI_FIREWORKS_ACCOUNT_ID?.trim() || undefined,
     xaiManagementApi: configured(env.PI_XAI_MANAGEMENT_API_ENDPOINT, DEFAULT_XAI_MANAGEMENT_API_ENDPOINT),
+    opencodeGoUsage: configured(env.PI_OPENCODE_GO_USAGE_ENDPOINT, DEFAULT_OPENCODE_GO_USAGE_ENDPOINT),
   };
 }
 
@@ -1498,6 +1503,60 @@ export async function fetchZaiUsage(
   return extractUsageFromPayload(result.data) ?? { session: 0, weekly: 0, error: "unrecognized response shape" };
 }
 
+/**
+ * OpenCode Go reports rolling (5-hour), weekly, and monthly percent windows for the
+ * subscription. Only the rolling and weekly windows are rendered: the monthly cap is the
+ * superset window and has no bar of its own.
+ */
+export function extractOpenCodeGoUsageFromPayload(payload: unknown, nowMs = Date.now()): UsageData | null {
+  const usage = asObject(asObject(payload)?.usage);
+  if (!usage) return null;
+  const rolling = asObject(usage.rolling);
+  const weekly = asObject(usage.weekly);
+  const session = readPercentCandidate(rolling?.percent);
+  const weeklyPercent = readPercentCandidate(weekly?.percent);
+  if (session === null || weeklyPercent === null) return null;
+
+  const sessionResetsAt = normalizeIsoDate(rolling?.resetsAt);
+  const weeklyResetsAt = normalizeIsoDate(weekly?.resetsAt);
+  const blocked = openCodeGoWindowState("5-hour", rolling, session)
+    ?? openCodeGoWindowState("weekly", weekly, weeklyPercent);
+
+  return {
+    ...normalizeUsagePair(session, weeklyPercent),
+    sessionLabel: "5-hour",
+    sessionResetsAt,
+    weeklyResetsAt,
+    sessionResetsIn: sessionResetsAt ? formatResetsAt(sessionResetsAt, nowMs) : undefined,
+    weeklyResetsIn: weeklyResetsAt ? formatResetsAt(weeklyResetsAt, nowMs) : undefined,
+    warning: blocked,
+  };
+}
+
+/** A status other than "ok", or a saturated window, means Go is blocking that window. */
+function openCodeGoWindowState(
+  label: string,
+  window: Record<string, unknown> | null,
+  percent: number,
+): string | undefined {
+  const status = typeof window?.status === "string" ? window.status.trim() : "";
+  if (status && status.toLowerCase() !== "ok") return `${label} window ${status}`;
+  return percent >= 100 ? `${label} window limit reached` : undefined;
+}
+
+export async function fetchOpenCodeGoUsage(token: string, config: FetchConfig = {}): Promise<UsageData> {
+  const endpoints = config.endpoints ?? resolveUsageEndpoints(config.env);
+  const result = await requestJson(endpoints.opencodeGoUsage, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  }, config);
+  if (!result.ok) return { session: 0, weekly: 0, error: result.error };
+  return extractOpenCodeGoUsageFromPayload(result.data) ?? {
+    session: 0,
+    weekly: 0,
+    error: "unrecognized response shape",
+  };
+}
+
 export function detectProvider(
   model: { provider?: string } | string | undefined | null,
 ): ProviderKey | null {
@@ -1518,6 +1577,7 @@ export function detectProvider(
     case "vercel-ai-gateway": return "vercel";
     case "fireworks": return "fireworks";
     case "xai": return "xai";
+    case "opencode-go": return "opencode-go";
     default: return null;
   }
 }
@@ -1539,6 +1599,7 @@ export function providerToPiProviderId(provider: ProviderKey): PiProviderId {
     case "vercel": return "vercel-ai-gateway";
     case "fireworks": return "fireworks";
     case "xai": return XAI_MANAGEMENT_PROVIDER_ID;
+    case "opencode-go": return "opencode-go";
   }
 }
 
@@ -1574,6 +1635,7 @@ export async function fetchAllUsages(
     vercel: null,
     fireworks: null,
     xai: null,
+    "opencode-go": null,
   };
   const tasks: Promise<void>[] = [];
 
@@ -1612,6 +1674,9 @@ export async function fetchAllUsages(
     assign("fireworks", fetchFireworksUsage(tokens.fireworks, { ...config, endpoints, nowMs: config.nowMs }));
   }
   if (tokens.xai) assign("xai", fetchXaiUsage(tokens.xai, { ...config, endpoints }));
+  if (tokens["opencode-go"]) {
+    assign("opencode-go", fetchOpenCodeGoUsage(tokens["opencode-go"], { ...config, endpoints }));
+  }
 
   await Promise.all(tasks);
 

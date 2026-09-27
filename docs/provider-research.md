@@ -62,6 +62,22 @@ A live redacted test with a read-only, team-scoped key returned HTTP 200 for key
 
 Pi 0.86.1 added the `meta` provider with Meta Muse subscription OAuth and `META_API_KEY` authentication. No documented first-party endpoint was found for remaining subscription quota, reset timing, account balance, or spend. Do not infer quota from local requests or use undocumented console endpoints.
 
+## OpenCode Go
+
+**Status:** Supported in the camr0 fork only as of 2026-09-27; not upstreamable under the acceptance criteria below.
+
+Pi's `opencode-go` provider resolves the OpenCode Go subscription API key from Pi's credential store, so no separate credential is needed. The Go console reads `GET https://opencode.ai/zen/go/v1/usage`, which returns a percent and reset timestamp per subscription window:
+
+```json
+{"usage":{"rolling":{"status":"ok","percent":1,"resetsAt":"2026-09-28T01:26:08.988Z"},"weekly":{},"monthly":{}}}
+```
+
+The rolling five-hour window renders as the session bar (labelled `5h`) and the weekly window as the weekly bar, each with its reset countdown. The monthly window is deliberately not rendered: it is the superset window (5-hour = 20% of the monthly cap, weekly = 50%) and the UI has no third lane. A window whose `status` is anything other than `ok`, or that reports 100%, is surfaced as a warning instead of silently rendering a full bar.
+
+**Why this is fork-only:** the endpoint is undocumented — `https://opencode.ai/docs/go` lists inference endpoints only — and OpenCode's issue tracker has open, repeated requests to publish Go usage programmatically (#16017, #31084 duped into it, #43983 for history). It therefore fails this document's requirement for a documented first-party API. A live key-authenticated test on 2026-09-27 returned HTTP 200 with the shape above. Cloudflare answers `403 error code: 1010` when a client sends no User-Agent or a blocked one (Python `urllib`), but Node's `fetch`, which is the extension's request path, is unaffected. `PI_OPENCODE_GO_USAGE_ENDPOINT` overrides the URL.
+
+**Recheck when:** OpenCode documents the Go usage endpoint, at which point this becomes proposal-worthy upstream.
+
 ## Acceptance criteria for a new provider
 
 A provider is suitable when a documented first-party API or response header supplies at least one meaningful account-level value:

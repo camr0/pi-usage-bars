@@ -28,10 +28,13 @@ It adds:
 | Vercel AI Gateway | `vercel-ai-gateway` | AI Gateway API key |
 | Fireworks AI | `fireworks` | Fireworks API key |
 | xAI | `xai` | Separate read-only xAI Management Key |
+| OpenCode Go | `opencode-go` | OpenCode Go API key (fork-only, see below) |
 
 DeepSeek shows total, topped-up, and granted balances in the currency returned by the API. Moonshot shows available, cash, and voucher balances; this is separate from the Kimi For Coding subscription provider. Pi uses `MOONSHOT_API_KEY` for both Moonshot regions, so `/usage` automatically hides the expected authentication failure from the region where a shared environment key is not valid.
 
 OpenRouter shows the account credit balance and current daily, weekly, and monthly key spend. If the API key has a configured credit limit, that limit is also rendered as a usage bar. Baseten shows current calendar-month credits used, aggregated across its documented dedicated, training, and Model APIs billing categories; it does not invent a remaining-balance or quota percentage. Vercel AI Gateway shows the team's remaining AI Gateway Credits balance and lifetime spend. Fireworks shows account-wide rated spend for the current UTC calendar month. Its high default monthly-spend quota is not treated as a useful budget percentage. xAI shows the team's prepaid balance and current billing-cycle spend.
+
+OpenCode Go shows the subscription's rolling five-hour and weekly quota windows, each with its reset countdown. The monthly window is not rendered: its cap is the superset of the other two and has no bar of its own. **This provider is a camr0 fork addition and is not part of upstream.** It relies on `GET /zen/go/v1/usage`, which OpenCode uses for its own console but does not document, so it can change without notice; override it with `PI_OPENCODE_GO_USAGE_ENDPOINT` if the path moves. Upstream's provider policy requires a documented first-party API, so it will not be proposed there unless OpenCode documents the endpoint.
 
 MiniMax Subscription Keys can represent an active Token Plan, purchased Credits, or both. The extension shows quota windows when present and a neutral credit-balance line if a first-party key-authenticated response exposes `points_balance`/`credits_balance`. MiniMax currently exposes Credits-only balances through a console endpoint requiring browser-cookie authentication, so a key-only Credits account is shown as “No active Token Plan” with a direction to check the console rather than a fabricated percentage. The extension does not import browser cookies.
 

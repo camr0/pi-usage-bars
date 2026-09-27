@@ -29,6 +29,7 @@ import {
   fetchKimiUsage,
   fetchMiniMaxUsage,
   fetchMoonshotBalance,
+  fetchOpenCodeGoUsage,
   fetchOpenRouterUsage,
   fetchVercelCredits,
   fetchXaiUsage,
@@ -67,6 +68,7 @@ const PROVIDERS: readonly ProviderKey[] = [
   "vercel",
   "fireworks",
   "xai",
+  "opencode-go",
 ];
 
 const PROVIDER_LABELS: Record<ProviderKey, string> = {
@@ -85,6 +87,7 @@ const PROVIDER_LABELS: Record<ProviderKey, string> = {
   vercel: "Vercel AI Gateway",
   fireworks: "Fireworks",
   xai: "xAI",
+  "opencode-go": "OpenCode Go",
 };
 
 function formatFinancialAmount(amount: number, unit: string): string {
@@ -502,6 +505,7 @@ export default function (pi: ExtensionAPI): void {
     vercel: null,
     fireworks: null,
     xai: null,
+    "opencode-go": null,
     activeProvider: null,
     available: {},
   };
@@ -684,6 +688,9 @@ export default function (pi: ExtensionAPI): void {
     if (provider === "vercel") state.vercel = await fetchVercelCredits(credential.token, { endpoints, signal });
     if (provider === "fireworks") state.fireworks = await fetchFireworksUsage(credential.token, { endpoints, signal });
     if (provider === "xai") state.xai = await fetchXaiUsage(credential.token, { endpoints, signal });
+    if (provider === "opencode-go") {
+      state["opencode-go"] = await fetchOpenCodeGoUsage(credential.token, { endpoints, signal });
+    }
   }
 
   async function runPoll(): Promise<void> {

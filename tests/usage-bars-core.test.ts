@@ -12,6 +12,7 @@ import {
   extractKimiUsageFromPayload,
   extractMiniMaxUsageFromPayload,
   extractMoonshotBalanceFromPayload,
+  extractOpenCodeGoUsageFromPayload,
   extractOpenRouterUsageFromPayloads,
   extractUsageFromPayload,
   extractVercelCreditsFromPayload,
@@ -27,6 +28,7 @@ import {
   fetchKimiUsage,
   fetchMiniMaxUsage,
   fetchMoonshotBalance,
+  fetchOpenCodeGoUsage,
   fetchOpenRouterUsage,
   fetchVercelCredits,
   fetchXaiUsage,
@@ -89,6 +91,7 @@ const endpoints: UsageEndpoints = {
   fireworksApi: "https://api.fireworks.test/v1",
   fireworksAccountId: undefined,
   xaiManagementApi: "https://management-api.xai.test",
+  opencodeGoUsage: "https://opencode.ai/zen/go/v1/usage",
 };
 
 describe("formatting and parsing", () => {
@@ -158,6 +161,7 @@ describe("current Pi provider compatibility", () => {
     expect(detectProvider({ provider: "vercel-ai-gateway" })).toBe("vercel");
     expect(detectProvider({ provider: "fireworks" })).toBe("fireworks");
     expect(detectProvider({ provider: "xai" })).toBe("xai");
+    expect(detectProvider({ provider: "opencode-go" })).toBe("opencode-go");
     expect(detectProvider({ provider: "google-gemini-cli" })).toBeNull();
     expect(detectProvider({ provider: "google-antigravity" })).toBeNull();
   });
@@ -177,6 +181,7 @@ describe("current Pi provider compatibility", () => {
     expect(providerToPiProviderId("vercel")).toBe("vercel-ai-gateway");
     expect(providerToPiProviderId("fireworks")).toBe("fireworks");
     expect(providerToPiProviderId("xai")).toBe("pi-usage-bars-xai-management");
+    expect(providerToPiProviderId("opencode-go")).toBe("opencode-go");
   });
 
   it("resolves global and China endpoint overrides", () => {
@@ -198,6 +203,7 @@ describe("current Pi provider compatibility", () => {
       PI_FIREWORKS_API_ENDPOINT: "https://fireworks.example/v1",
       PI_FIREWORKS_ACCOUNT_ID: "my-account",
       PI_XAI_MANAGEMENT_API_ENDPOINT: "https://management.xai.example",
+      PI_OPENCODE_GO_USAGE_ENDPOINT: "https://opencode.example/usage",
     } as NodeJS.ProcessEnv)).toEqual({
       zai: "https://global.example/usage",
       zaiCn: "https://cn.example/usage",
@@ -216,6 +222,7 @@ describe("current Pi provider compatibility", () => {
       fireworksApi: "https://fireworks.example/v1",
       fireworksAccountId: "my-account",
       xaiManagementApi: "https://management.xai.example",
+      opencodeGoUsage: "https://opencode.example/usage",
     });
   });
 });
@@ -825,6 +832,69 @@ describe("provider fetchers", () => {
     await fetchZaiUsage("global", "zai", { endpoints, fetchFn });
     await fetchZaiUsage("china", "zai-cn", { endpoints, fetchFn });
     expect(urls).toEqual([endpoints.zai, endpoints.zaiCn]);
+  });
+
+  it("parses OpenCode Go rolling and weekly windows", () => {
+    const nowMs = Date.parse("2026-09-27T00:00:00.000Z");
+    const usage = extractOpenCodeGoUsageFromPayload({
+      usage: {
+        rolling: { status: "ok", percent: 19.5, resetsAt: "2026-09-27T02:00:00.000Z" },
+        weekly: { status: "ok", percent: 29.7, resetsAt: "2026-09-29T00:00:00.000Z" },
+        monthly: { status: "ok", percent: 9.9, resetsAt: "2026-10-27T00:00:00.000Z" },
+      },
+    }, nowMs);
+    expect(usage).toMatchObject({ session: 19.5, weekly: 29.7, sessionLabel: "5-hour" });
+    expect(usage?.sessionResetsAt).toBe("2026-09-27T02:00:00.000Z");
+    expect(usage?.sessionResetsIn).toBe("2h");
+    expect(usage?.weeklyResetsIn).toBe("2d");
+    expect(usage?.warning).toBeUndefined();
+  });
+
+  it("flags an OpenCode Go window the plan is blocking", () => {
+    const usage = extractOpenCodeGoUsageFromPayload({
+      usage: {
+        rolling: { status: "exceeded", percent: 100 },
+        weekly: { status: "ok", percent: 40 },
+      },
+    });
+    expect(usage).toMatchObject({ session: 100, weekly: 40 });
+    expect(usage?.warning).toBe("5-hour window exceeded");
+  });
+
+  it("flags a saturated OpenCode Go window reported as ok", () => {
+    const usage = extractOpenCodeGoUsageFromPayload({
+      usage: {
+        rolling: { status: "ok", percent: 12 },
+        weekly: { status: "ok", percent: 100 },
+      },
+    });
+    expect(usage?.warning).toBe("weekly window limit reached");
+  });
+
+  it("ignores an unrecognized OpenCode Go response shape", () => {
+    expect(extractOpenCodeGoUsageFromPayload({})).toBeNull();
+    expect(extractOpenCodeGoUsageFromPayload({ usage: { weekly: { percent: 40 } } })).toBeNull();
+    expect(extractOpenCodeGoUsageFromPayload({ usage: { rolling: {}, weekly: {} } })).toBeNull();
+  });
+
+  it("fetches OpenCode Go usage with bearer auth", async () => {
+    const urls: string[] = [];
+    const fetchFn: FetchLike = async (url, init) => {
+      urls.push(String(url));
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer go-key");
+      return jsonResponse(200, { usage: {
+        rolling: { status: "ok", percent: 12 },
+        weekly: { status: "ok", percent: 24 },
+      } });
+    };
+    const usage = await fetchOpenCodeGoUsage("go-key", { endpoints, fetchFn });
+    expect(urls).toEqual([endpoints.opencodeGoUsage]);
+    expect(usage).toMatchObject({ session: 12, weekly: 24, sessionLabel: "5-hour" });
+  });
+
+  it("reports an OpenCode Go HTTP failure", async () => {
+    const fetchFn: FetchLike = async () => jsonResponse(403, {});
+    expect(await fetchOpenCodeGoUsage("go-key", { endpoints, fetchFn })).toMatchObject({ error: "HTTP 403" });
   });
 
   it("cancels requests through an external signal", async () => {
