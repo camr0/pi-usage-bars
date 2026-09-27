@@ -29,6 +29,7 @@ import {
   fetchKimiUsage,
   fetchMiniMaxUsage,
   fetchMoonshotBalance,
+  fetchOpenCodeGoUsage,
   fetchOpenRouterUsage,
   fetchVercelCredits,
   fetchXaiUsage,
@@ -72,6 +73,7 @@ const PROVIDERS: readonly ProviderKey[] = [
   "vercel",
   "fireworks",
   "xai",
+  "opencode-go",
 ];
 
 const PROVIDER_LABELS: Record<ProviderKey, string> = {
@@ -90,6 +92,7 @@ const PROVIDER_LABELS: Record<ProviderKey, string> = {
   vercel: "Vercel AI Gateway",
   fireworks: "Fireworks",
   xai: "xAI",
+  "opencode-go": "OpenCode Go",
 };
 
 function formatAccountBalance(balance: AccountBalance): string {
@@ -512,6 +515,7 @@ export default function (pi: ExtensionAPI, dependencies: UsageBarsDependencies =
     vercel: null,
     fireworks: null,
     xai: null,
+    "opencode-go": null,
     activeProvider: null,
     activeCredential: "provider",
     activeModel: undefined,
@@ -701,6 +705,7 @@ export default function (pi: ExtensionAPI, dependencies: UsageBarsDependencies =
       case "vercel": return fetchVercelCredits(token, config);
       case "fireworks": return fetchFireworksUsage(token, config);
       case "xai": return fetchXaiUsage(token, config);
+      case "opencode-go": return fetchOpenCodeGoUsage(token, config);
     }
   }
 

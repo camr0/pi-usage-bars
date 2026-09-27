@@ -841,6 +841,42 @@ describe("usage-bars extension lifecycle", () => {
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
 
+  it("polls OpenCode Go through Pi auth and renders both quota windows", async () => {
+    const resetsAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      expect(String(input)).toBe("https://opencode.ai/zen/go/v1/usage");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer resolved-by-pi");
+      return new Response(JSON.stringify({
+        usage: {
+          rolling: { status: "ok", percent: 19.5, resetsAt },
+          weekly: { status: "ok", percent: 29.7, resetsAt },
+          monthly: { status: "ok", percent: 9.9, resetsAt },
+        },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+
+    const harness = createHarness();
+    const mock = createContext("tui", "opencode-go", {
+      configured: true,
+      source: "stored credential",
+      token: "resolved-by-pi",
+    });
+    harness.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, mock.context);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(mock.authCalls()).toBe(1);
+    expect(harness.emitted).toContainEqual({
+      name: "@hk_net/pi-usage-bars:update",
+      data: expect.objectContaining({ provider: "opencode-go", session: 19.5, weekly: 29.7, sessionLabel: "5-hour" }),
+    });
+    expect(mock.widgets.at(-1)?.[0]).toContain("OpenCode Go");
+    expect(mock.widgets.at(-1)?.[0]).toContain("5h ");
+    expect(mock.widgets.at(-1)?.[0]).toContain("W ");
+    expect(mock.widgets.at(-1)?.[0]).not.toContain("⚠");
+
+    harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
+  });
+
   it("guards the custom command outside interactive TUI mode", async () => {
     const harness = createHarness();
     const mock = createContext("rpc");
