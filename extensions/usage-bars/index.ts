@@ -30,6 +30,7 @@ import {
   fetchMiniMaxUsage,
   fetchMoonshotBalance,
   fetchOpenCodeGoUsage,
+  fetchNanoGptUsage,
   fetchOpenRouterUsage,
   fetchVercelCredits,
   fetchXaiUsage,
@@ -74,6 +75,7 @@ const PROVIDERS: readonly ProviderKey[] = [
   "fireworks",
   "xai",
   "opencode-go",
+  "nanogpt",
 ];
 
 const PROVIDER_LABELS: Record<ProviderKey, string> = {
@@ -93,6 +95,7 @@ const PROVIDER_LABELS: Record<ProviderKey, string> = {
   fireworks: "Fireworks",
   xai: "xAI",
   "opencode-go": "OpenCode Go",
+  nanogpt: "NanoGPT",
 };
 
 function formatAccountBalance(balance: AccountBalance): string {
@@ -516,6 +519,7 @@ export default function (pi: ExtensionAPI, dependencies: UsageBarsDependencies =
     fireworks: null,
     xai: null,
     "opencode-go": null,
+    nanogpt: null,
     activeProvider: null,
     activeCredential: "provider",
     activeModel: undefined,
@@ -591,7 +595,9 @@ export default function (pi: ExtensionAPI, dependencies: UsageBarsDependencies =
         ? "I "
         : data.sessionLabel === "Key limit"
           ? "L "
-          : "S ";
+          : data.sessionLabel === "Daily"
+            ? "D "
+            : "S ";
     const quotaLanes: string[] = [];
     if (!data.sessionHidden) {
       quotaLanes.push(
@@ -706,6 +712,7 @@ export default function (pi: ExtensionAPI, dependencies: UsageBarsDependencies =
       case "fireworks": return fetchFireworksUsage(token, config);
       case "xai": return fetchXaiUsage(token, config);
       case "opencode-go": return fetchOpenCodeGoUsage(token, config);
+      case "nanogpt": return fetchNanoGptUsage(token, config);
     }
   }
 

@@ -15,6 +15,7 @@ import {
   extractMiniMaxUsageFromPayload,
   extractMoonshotBalanceFromPayload,
   extractOpenCodeGoUsageFromPayload,
+  extractNanoGptUsageFromPayload,
   extractOpenRouterUsageFromPayloads,
   extractUsageFromPayload,
   extractVercelCreditsFromPayload,
@@ -31,6 +32,7 @@ import {
   fetchMiniMaxUsage,
   fetchMoonshotBalance,
   fetchOpenCodeGoUsage,
+  fetchNanoGptUsage,
   fetchOpenRouterUsage,
   fetchVercelCredits,
   fetchXaiUsage,
@@ -97,6 +99,7 @@ const endpoints: UsageEndpoints = {
   fireworksAccountId: undefined,
   xaiManagementApi: "https://management-api.xai.test",
   opencodeGoUsage: "https://opencode.ai/zen/go/v1/usage",
+  nanoGptUsage: "https://nano-gpt.com/api/subscription/v1/usage",
 };
 
 describe("formatting and parsing", () => {
@@ -181,6 +184,7 @@ describe("current Pi provider compatibility", () => {
     expect(detectProvider({ provider: "fireworks" })).toBe("fireworks");
     expect(detectProvider({ provider: "xai" })).toBe("xai");
     expect(detectProvider({ provider: "opencode-go" })).toBe("opencode-go");
+    expect(detectProvider({ provider: "nanogpt", baseUrl: "https://nano-gpt.com/api/v1" })).toBe("nanogpt");
     expect(detectProvider({ provider: "google-gemini-cli" })).toBeNull();
     expect(detectProvider({ provider: "google-antigravity" })).toBeNull();
     expect(detectProvider({ provider: "typesafe" })).toBeNull();
@@ -273,6 +277,7 @@ describe("current Pi provider compatibility", () => {
     expect(providerToPiProviderId("fireworks")).toBe("fireworks");
     expect(providerToPiProviderId("xai")).toBe("pi-usage-bars-xai-management");
     expect(providerToPiProviderId("opencode-go")).toBe("opencode-go");
+    expect(providerToPiProviderId("nanogpt")).toBe("nanogpt");
   });
 
   it("resolves global and China endpoint overrides", () => {
@@ -295,6 +300,7 @@ describe("current Pi provider compatibility", () => {
       PI_FIREWORKS_ACCOUNT_ID: "my-account",
       PI_XAI_MANAGEMENT_API_ENDPOINT: "https://management.xai.example",
       PI_OPENCODE_GO_USAGE_ENDPOINT: "https://opencode.example/usage",
+      PI_NANOGPT_USAGE_ENDPOINT: "https://nanogpt.example/usage",
     } as NodeJS.ProcessEnv)).toEqual({
       zai: "https://global.example/usage",
       zaiCn: "https://cn.example/usage",
@@ -314,6 +320,7 @@ describe("current Pi provider compatibility", () => {
       fireworksAccountId: "my-account",
       xaiManagementApi: "https://management.xai.example",
       opencodeGoUsage: "https://opencode.example/usage",
+      nanoGptUsage: "https://nanogpt.example/usage",
     });
   });
 });
@@ -998,6 +1005,55 @@ describe("provider fetchers", () => {
   it("reports an OpenCode Go HTTP failure", async () => {
     const fetchFn: FetchLike = async () => jsonResponse(403, {});
     expect(await fetchOpenCodeGoUsage("go-key", { endpoints, fetchFn })).toMatchObject({ error: "HTTP 403" });
+  });
+
+  const nanoWeekly = {
+    active: true,
+    limits: { weeklyInputTokens: 60_000_000, dailyInputTokens: null },
+    dailyInputTokens: null,
+    weeklyInputTokens: { used: 4_268_899, remaining: 55_731_101, percentUsed: 0.0711, resetAt: 1_796_601_600_000 },
+    routing: { subscriptionQuotaAvailable: true },
+  };
+
+  it("parses a NanoGPT weekly-only token quota", () => {
+    const usage = extractNanoGptUsageFromPayload(nanoWeekly, 1_796_000_000_000);
+    expect(usage).toMatchObject({
+      sessionHidden: true,
+      weeklyQuota: { used: 4_268_899, limit: 60_000_000 },
+      weeklyResetsAt: "2026-12-07T00:00:00.000Z",
+    });
+    expect(usage?.weekly).toBeCloseTo(7.11);
+    expect(usage?.warning).toBeUndefined();
+  });
+
+  it("parses a NanoGPT daily window and flags exhausted quota", () => {
+    const usage = extractNanoGptUsageFromPayload({
+      ...nanoWeekly,
+      limits: { ...nanoWeekly.limits, dailyInputTokens: 2_000_000 },
+      dailyInputTokens: { used: 2_100_000, percentUsed: 1.05, resetAt: 1_796_428_800_000 },
+      routing: { subscriptionQuotaAvailable: false },
+    });
+    expect(usage).toMatchObject({ session: 105, sessionLabel: "Daily", warning: "subscription quota exhausted" });
+    expect(usage?.sessionHidden).toBeUndefined();
+  });
+
+  it.each([
+    [{ active: false }, { error: "no active subscription" }],
+    [{ active: true, dailyInputTokens: null, weeklyInputTokens: null, degraded: true }, { error: "usage temporarily unavailable" }],
+  ])("reports NanoGPT usage it cannot show", (payload, expected) => {
+    expect(extractNanoGptUsageFromPayload(payload)).toMatchObject(expected);
+  });
+
+  it("fetches NanoGPT usage with bearer auth", async () => {
+    const urls: string[] = [];
+    const fetchFn: FetchLike = async (url, init) => {
+      urls.push(String(url));
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer nano-key");
+      return jsonResponse(200, nanoWeekly);
+    };
+    const usage = await fetchNanoGptUsage("nano-key", { endpoints, fetchFn });
+    expect(urls).toEqual([endpoints.nanoGptUsage]);
+    expect(usage.weekly).toBeCloseTo(7.11);
   });
 
   it("cancels requests through an external signal", async () => {

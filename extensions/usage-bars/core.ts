@@ -18,7 +18,8 @@ export type ProviderKey =
   | "vercel"
   | "fireworks"
   | "xai"
-  | "opencode-go";
+  | "opencode-go"
+  | "nanogpt";
 export type PiProviderId =
   | "openai-codex"
   | "anthropic"
@@ -35,7 +36,8 @@ export type PiProviderId =
   | "vercel-ai-gateway"
   | "fireworks"
   | "pi-usage-bars-xai-management"
-  | "opencode-go";
+  | "opencode-go"
+  | "nanogpt";
 
 export interface AccountBalance {
   amount: number;
@@ -108,6 +110,7 @@ export interface UsageEndpoints {
   fireworksAccountId?: string;
   xaiManagementApi: string;
   opencodeGoUsage: string;
+  nanoGptUsage: string;
 }
 
 export interface HeadersLike {
@@ -213,6 +216,7 @@ export const DEFAULT_VERCEL_CREDITS_ENDPOINT = "https://ai-gateway.vercel.sh/v1/
 export const DEFAULT_FIREWORKS_API_ENDPOINT = "https://api.fireworks.ai/v1";
 export const DEFAULT_XAI_MANAGEMENT_API_ENDPOINT = "https://management-api.x.ai";
 export const DEFAULT_OPENCODE_GO_USAGE_ENDPOINT = "https://opencode.ai/zen/go/v1/usage";
+export const DEFAULT_NANOGPT_USAGE_ENDPOINT = "https://nano-gpt.com/api/subscription/v1/usage";
 export const XAI_MANAGEMENT_PROVIDER_ID = "pi-usage-bars-xai-management";
 
 export function resolveUsageEndpoints(env: NodeJS.ProcessEnv = process.env): UsageEndpoints {
@@ -240,6 +244,7 @@ export function resolveUsageEndpoints(env: NodeJS.ProcessEnv = process.env): Usa
     fireworksAccountId: env.PI_FIREWORKS_ACCOUNT_ID?.trim() || undefined,
     xaiManagementApi: configured(env.PI_XAI_MANAGEMENT_API_ENDPOINT, DEFAULT_XAI_MANAGEMENT_API_ENDPOINT),
     opencodeGoUsage: configured(env.PI_OPENCODE_GO_USAGE_ENDPOINT, DEFAULT_OPENCODE_GO_USAGE_ENDPOINT),
+    nanoGptUsage: configured(env.PI_NANOGPT_USAGE_ENDPOINT, DEFAULT_NANOGPT_USAGE_ENDPOINT),
   };
 }
 
@@ -1597,6 +1602,62 @@ export async function fetchOpenCodeGoUsage(token: string, config: FetchConfig = 
   };
 }
 
+/**
+ * NanoGPT reports subscription input-token quotas per key: an optional daily window and
+ * a weekly one. percentUsed is a fraction that may exceed 1; resetAt is epoch milliseconds.
+ */
+export function extractNanoGptUsageFromPayload(payload: unknown, nowMs = Date.now()): UsageData | null {
+  const root = asObject(payload);
+  if (!root) return null;
+  if (root.active === false) return { session: 0, weekly: 0, error: "no active subscription" };
+  const limits = asObject(root.limits);
+  const daily = nanoGptWindow(asObject(root.dailyInputTokens), readNumber(limits?.dailyInputTokens));
+  const weekly = nanoGptWindow(asObject(root.weeklyInputTokens), readNumber(limits?.weeklyInputTokens));
+  if (!daily && !weekly) {
+    return root.degraded === true ? { session: 0, weekly: 0, error: "usage temporarily unavailable" } : null;
+  }
+
+  const routing = asObject(root.routing);
+  return hydrateUsageResets({
+    session: daily?.percent ?? 0,
+    weekly: weekly?.percent ?? 0,
+    ...(!daily ? { sessionHidden: true } : {}),
+    ...(!weekly ? { weeklyHidden: true } : {}),
+    sessionQuota: daily?.quota,
+    weeklyQuota: weekly?.quota,
+    sessionLabel: "Daily",
+    weeklyLabel: "Weekly",
+    sessionResetsAt: daily?.resetsAt,
+    weeklyResetsAt: weekly?.resetsAt,
+    warning: routing?.subscriptionQuotaAvailable === false ? "subscription quota exhausted" : undefined,
+  }, nowMs);
+}
+
+function nanoGptWindow(window: Record<string, unknown> | null, limit: number | null) {
+  const fraction = readNumber(window?.percentUsed);
+  if (!window || fraction === null) return null;
+  const used = readNumber(window.used);
+  const resetAt = readNumber(window.resetAt);
+  return {
+    percent: fraction * 100,
+    quota: used !== null && limit !== null && limit > 0 ? { used, limit } : undefined,
+    resetsAt: resetAt !== null ? new Date(resetAt).toISOString() : undefined,
+  };
+}
+
+export async function fetchNanoGptUsage(token: string, config: FetchConfig = {}): Promise<UsageData> {
+  const endpoints = config.endpoints ?? resolveUsageEndpoints(config.env);
+  const result = await requestJson(endpoints.nanoGptUsage, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  }, config);
+  if (!result.ok) return { session: 0, weekly: 0, error: result.error };
+  return extractNanoGptUsageFromPayload(result.data) ?? {
+    session: 0,
+    weekly: 0,
+    error: "unrecognized response shape",
+  };
+}
+
 
 // Inference hosts Pi 1.3 uses for each supported provider. A model whose
 // baseUrl points elsewhere (a proxy, LiteLLM, or another gateway) does not spend
@@ -1619,6 +1680,7 @@ const PROVIDER_HOSTS: Record<ProviderKey, readonly string[]> = {
   fireworks: ["api.fireworks.ai"],
   xai: ["api.x.ai"],
   "opencode-go": ["opencode.ai"],
+  nanogpt: ["nano-gpt.com", "api.nano-gpt.com"],
 };
 
 // Providers that also serve documented regional subdomains, such as
@@ -1697,6 +1759,7 @@ function providerFromId(providerId: string | undefined): ProviderKey | null {
     case "fireworks": return "fireworks";
     case "xai": return "xai";
     case "opencode-go": return "opencode-go";
+    case "nanogpt": return "nanogpt";
     default: return null;
   }
 }
@@ -1719,6 +1782,7 @@ export function providerToPiProviderId(provider: ProviderKey): PiProviderId {
     case "fireworks": return "fireworks";
     case "xai": return XAI_MANAGEMENT_PROVIDER_ID;
     case "opencode-go": return "opencode-go";
+    case "nanogpt": return "nanogpt";
   }
 }
 
@@ -1797,6 +1861,7 @@ export async function fetchAllUsages(
     fireworks: null,
     xai: null,
     "opencode-go": null,
+    nanogpt: null,
   };
   const tasks: Promise<void>[] = [];
 
@@ -1838,6 +1903,7 @@ export async function fetchAllUsages(
   if (tokens["opencode-go"]) {
     assign("opencode-go", fetchOpenCodeGoUsage(tokens["opencode-go"], { ...config, endpoints }));
   }
+  if (tokens.nanogpt) assign("nanogpt", fetchNanoGptUsage(tokens.nanogpt, { ...config, endpoints }));
 
   await Promise.all(tasks);
 

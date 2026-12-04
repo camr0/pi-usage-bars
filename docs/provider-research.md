@@ -106,6 +106,12 @@ The rolling five-hour window renders as the session bar (labelled `5h`) and the 
 
 **Recheck when:** OpenCode documents the Go usage endpoint, at which point this becomes proposal-worthy upstream.
 
+## NanoGPT
+
+**Status:** Supported in the camr0 fork as of 2026-12-04. It meets the acceptance criteria below, so it can be proposed upstream.
+
+`GET https://nano-gpt.com/api/subscription/v1/usage` is [documented](https://docs.nano-gpt.com/api-reference/endpoint/subscription-usage) and takes the same inference API key Pi uses for the `nanogpt` provider (registered by the `pi-nanogpt` extension). It returns input-token quotas per window: `dailyInputTokens` and `weeklyInputTokens`, each with `used`, `remaining`, `percentUsed` (a fraction that may exceed 1) and `resetAt` (epoch milliseconds). A window is `null` when the plan does not configure it, so a weekly-only plan renders only the weekly bar. `routing.subscriptionQuotaAvailable: false` is surfaced as a warning. `PI_NANOGPT_USAGE_ENDPOINT` overrides the URL.
+
 ## Acceptance criteria for a new provider
 
 A provider is suitable when a documented first-party API or response header supplies at least one meaningful account-level value:
