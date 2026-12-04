@@ -278,7 +278,7 @@ describe("usage-bars extension lifecycle", () => {
     harness.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, mock.context);
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    expect(mock.statuses.some((status) => status?.includes("Codex"))).toBe(false);
+    expect(mock.widgets.some((widget) => widget?.[0]?.includes("Codex"))).toBe(false);
     expect(harness.emitted.some((event) => (event.data as { provider?: string })?.provider === "codex")).toBe(false);
     expect(requested.some((url) => url.includes("chatgpt.com"))).toBe(false);
 
@@ -421,8 +421,8 @@ describe("usage-bars extension lifecycle", () => {
     expect(mock.authCalls()).toBe(0);
     expect(authorizations.length).toBeGreaterThan(0);
     expect(authorizations.every((value) => value === "Bearer model-key")).toBeTrue();
-    expect(mock.statuses.at(-1)).toContain("OpenRouter");
-    expect(mock.statuses.at(-1)).toContain("$40.00");
+    expect(mock.widgets.at(-1)?.[0]).toContain("OpenRouter");
+    expect(mock.widgets.at(-1)?.[0]).toContain("$40.00");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -445,7 +445,7 @@ describe("usage-bars extension lifecycle", () => {
     });
     harness.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, mock.context);
     await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(mock.statuses.at(-1)).toContain("$20.00");
+    expect(mock.widgets.at(-1)?.[0]).toContain("$20.00");
 
     harness.handlers.get("model_select")?.({
       type: "model_select",
@@ -453,11 +453,11 @@ describe("usage-bars extension lifecycle", () => {
       previousModel: { provider: "openrouter", id: "test-model" },
       source: "set",
     }, mock.context);
-    expect(mock.statuses.at(-1)).toContain("loading");
-    expect(mock.statuses.at(-1)).not.toContain("$20.00");
+    expect(mock.widgets.at(-1)?.[0]).toContain("loading");
+    expect(mock.widgets.at(-1)?.[0]).not.toContain("$20.00");
 
     await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(mock.statuses.at(-1)).toContain("$40.00");
+    expect(mock.widgets.at(-1)?.[0]).toContain("$40.00");
 
     harness.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason: "quit" }, mock.context);
   });
@@ -843,7 +843,7 @@ describe("usage-bars extension lifecycle", () => {
 
   it("polls OpenCode Go through Pi auth and renders both quota windows", async () => {
     const resetsAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const fetchFn = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       expect(String(input)).toBe("https://opencode.ai/zen/go/v1/usage");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer resolved-by-pi");
       return new Response(JSON.stringify({
@@ -853,9 +853,9 @@ describe("usage-bars extension lifecycle", () => {
           monthly: { status: "ok", percent: 9.9, resetsAt },
         },
       }), { status: 200, headers: { "content-type": "application/json" } });
-    }) as unknown as typeof fetch;
+    }) as unknown as FetchLike;
 
-    const harness = createHarness();
+    const harness = createHarness({ fetchFn });
     const mock = createContext("tui", "opencode-go", {
       configured: true,
       source: "stored credential",
